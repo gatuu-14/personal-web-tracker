@@ -1,0 +1,194 @@
+ {% extends "base.html" %}
+
+{% block content %}
+<div id="alerts" class="alert-box"></div>
+
+<div class="row mb-4" id="summary-cards">
+    <div class="col-md-3">
+        <div class="card card-stats bg-success text-white">
+            <div class="card-body">
+                <h6>Total Income</h6>
+                <h3 id="total-income">$0</h3>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card card-stats bg-danger text-white">
+            <div class="card-body">
+                <h6>Total Expenses</h6>
+                <h3 id="total-expenses">$0</h3>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card card-stats bg-info text-white">
+            <div class="card-body">
+                <h6>Balance</h6>
+                <h3 id="balance">$0</h3>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card card-stats bg-warning text-dark">
+            <div class="card-body">
+                <h6>This Month</h6>
+                <h3 id="monthly-balance">$0</h3>
+                <small id="monthly-detail"></small>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row mb-4">
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header">
+                <h6>Monthly Trend (Last 6 Months)</h6>
+            </div>
+            <div class="card-body">
+                <canvas id="trendChart" height="200"></canvas>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header">
+                <h6>Expenses by Category</h6>
+            </div>
+            <div class="card-body">
+                <canvas id="categoryChart" height="200"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <h6>Recent Transactions</h6>
+    </div>
+    <div class="card-body">
+        <div class="table-responsive">
+            <table class="table table-sm">
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Type</th>
+                        <th>Category</th>
+                        <th>Description</th>
+                        <th>Amount</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody id="transactions-list"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script>
+let trendChart, categoryChart;
+
+async function loadData() {
+    try {
+        const response = await fetch('/api/summary');
+        const data = await response.json();
+        
+        document.getElementById('total-income').textContent = `$${data.total_income.toFixed(2)}`;
+        document.getElementById('total-expenses').textContent = `$${data.total_expenses.toFixed(2)}`;
+        document.getElementById('balance').textContent = `$${data.balance.toFixed(2)}`;
+        document.getElementById('monthly-balance').textContent = `$${data.monthly_balance.toFixed(2)}`;
+        document.getElementById('monthly-detail').innerHTML = `↓ $${data.monthly_expenses.toFixed(2)} spent`;
+        
+        const alertsDiv = document.getElementById('alerts');
+        alertsDiv.innerHTML = '';
+        data.budget_alerts.forEach(alert => {
+            alertsDiv.innerHTML += `<div class="alert alert-warning alert-dismissible fade show">${alert}<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>`;
+        });
+        
+        const tbody = document.getElementById('transactions-list');
+        tbody.innerHTML = '';
+        data.recent_transactions.forEach(t => {
+            const row = tbody.insertRow();
+            row.innerHTML = `
+                <td>${t.date}</td>
+                <td><span class="badge ${t.type === 'income' ? 'bg-success' : 'bg-danger'}">${t.type}</span></td>
+                <td>${t.category}</td>
+                <td>${t.description || '-'}</td>
+                <td class="${t.type === 'income' ? 'income' : 'expense'}">$${t.amount.toFixed(2)}</td>
+                <td><a href="/delete/${t.id}" class="btn btn-sm btn-danger" onclick="return confirm('Delete this transaction?')">×</a></td>
+            `;
+        });
+        
+        updateCharts(data);
+    } catch (error) {
+        console.error('Error loading data:', error);
+    }
+}
+
+function updateCharts(data) {
+    const months = data.monthly_data.map(d => d.month);
+    const incomes = data.monthly_data.map(d => d.income);
+    const expenses = data.monthly_data.map(d => d.expenses);
+    
+    if (trendChart) trendChart.destroy();
+    
+    const ctx = document.getElementById('trendChart').getContext('2d');
+    trendChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: months,
+            datasets: [
+                {
+                    label: 'Income',
+                    data: incomes,
+                    borderColor: '#28a745',
+                    backgroundColor: 'rgba(40, 167, 69, 0.1)',
+                    tension: 0.4
+                },
+                {
+                    label: 'Expenses',
+                    data: expenses,
+                    borderColor: '#dc3545',
+                    backgroundColor: 'rgba(220, 53, 69, 0.1)',
+                    tension: 0.4
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: true,
+            plugins: {
+                legend: { position: 'bottom' }
+            }
+        }
+    });
+    
+    if (categoryChart) categoryChart.destroy();
+    
+    const categories = data.categories.map(c => c.category);
+    const amounts = data.categories.map(c => c.amount);
+    
+    const ctx2 = document.getElementById('categoryChart').getContext('2d');
+    categoryChart = new Chart(ctx2, {
+        type: 'doughnut',
+        data: {
+            labels: categories,
+            datasets: [{
+                data: amounts,
+                backgroundColor: ['#FF6384', '#36A2EB', '#FFCE56', '#4BC0C0', '#9966FF', '#FF9F40']
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: true,
+            plugins: {
+                legend: { position: 'bottom' }
+            }
+        }
+    });
+}
+
+loadData();
+setInterval(loadData, 30000);
+</script>
+{% endblock %}
